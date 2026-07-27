@@ -1,0 +1,152 @@
+# zsh interactive config. Symlinked to ~/.zshrc by install.sh.
+#
+# Design rules, same as the rest of this repo: every block is guarded so this file loads
+# clean on a bare RHEL devpod with none of the tooling present. Nothing here assumes
+# Homebrew, macOS, or that any given directory exists — a missing tool degrades to the
+# system default rather than an error on every prompt.
+#
+# Load order for zsh: /etc/zshenv -> ~/.zshenv -> /etc/zprofile -> ~/.zprofile
+#                     -> /etc/zshrc -> ~/.zshrc (this file)
+# So ~/.zshenv (cargo) and ~/.zprofile (brew shellenv) have already run, and macOS's
+# /etc/zshrc has already set HISTFILE/HISTSIZE — which is why the history block below
+# overrides rather than initialises.
+
+# ---------------------------------------------------------------------------- PATH ----
+
+# Prepend only if the directory exists, and only once — so re-sourcing this file (or a
+# nested shell) can't grow PATH without bound.
+_path_prepend() {
+  [ -d "$1" ] || return 0
+  case ":$PATH:" in
+  *":$1:"*) return 0 ;;
+  esac
+  PATH="$1:$PATH"
+}
+
+# .NET: SDK root plus global tools (EasyDotnet lives here, and nvim's options.lua
+# re-adds ~/.dotnet/tools itself so Roslyn works even in non-interactive shells).
+_path_prepend "$HOME/.dotnet"
+_path_prepend "$HOME/.dotnet/tools"
+export DOTNET_ROOT="$HOME/.dotnet"
+
+# netcoredbg — the .NET debug adapter easy-dotnet drives.
+_path_prepend "$HOME/netcoredbg/bin"
+
+# Homebrew ruby ahead of the ancient system one.
+_path_prepend "/opt/homebrew/opt/ruby/bin"
+
+# Antigravity IDE CLIs.
+_path_prepend "$HOME/.antigravity/antigravity/bin"
+_path_prepend "$HOME/.antigravity-ide/antigravity-ide/bin"
+
+# Dropped from the old ~/.zshrc: `export PATH="$PATH:$HOME/.rvm/bin"`. That directory
+# does not exist on this machine — RVM is gone, the line was dead weight on every prompt.
+
+# uv's shim (adds ~/.local/bin, where the claude CLI also lives).
+[ -f "$HOME/.local/bin/env" ] && . "$HOME/.local/bin/env"
+_path_prepend "$HOME/.local/bin"
+
+export PATH
+
+# ---------------------------------------------------------------------- secrets ----
+
+# API keys live OUTSIDE this repo, in a mode-600 file that is never committed.
+# Create it with:  install -m 600 /dev/null ~/.config/secrets.env
+[ -f "$HOME/.config/secrets.env" ] && . "$HOME/.config/secrets.env"
+
+# ------------------------------------------------------------------------- node ----
+
+# fnm: per-project Node versions. `--use-on-cd` switches on every directory change,
+# `--version-file-strategy recursive` walks UP the tree for .nvmrc/.node-version, which is
+# what a pnpm/npm workspace needs — the version file sits at the monorepo root, not in the
+# package you happen to have cd'd into. `engines.node` in package.json is honoured too
+# (--resolve-engines is on by default) as a fallback when no version file exists.
+#
+# The `default` alias points at `system` (install.sh enforces this), so the baseline `node`
+# outside any project stays whatever the OS/Homebrew provides — this is purely additive.
+# That alias is REQUIRED, not cosmetic: use-on-cd switches back to `default` when you leave
+# a versioned directory, and with no such alias fnm errors and interactively prompts
+# "Requested version default is not currently installed" on every cd out of a project.
+#   fnm install --lts   install a version
+#   fnm list            what's installed (and which aliases point where)
+#   fnm use 22          switch this shell only
+# Careful: `fnm install --lts` aliases the new version to `default` when it is the first one
+# installed, which silently changes your baseline node. `fnm alias system default` undoes it.
+if command -v fnm >/dev/null 2>&1; then
+  eval "$(fnm env --use-on-cd --version-file-strategy recursive --shell zsh)"
+
+  # fnm's use-on-cd hook switches versions by re-pointing the symlink its shim directory
+  # contains. PATH itself never changes, so zsh's command hash table keeps serving the
+  # previously resolved `node` and the switch silently does nothing — `fnm` prints
+  # "Using Node v24.18.0" while `node -v` still reports the old one. Rehashing on every
+  # directory change fixes it. (Verified: without this, cd into a repo pinning 24 still
+  # gave the Homebrew 26.)
+  _fnm_rehash() { rehash }
+  autoload -Uz add-zsh-hook
+  add-zsh-hook chpwd _fnm_rehash
+fi
+
+# Not configuring corepack: it was unbundled from Node (gone as of the Node 25 here), and
+# pnpm >= 9 reads the `packageManager` field itself via manage-package-manager-versions,
+# which defaults to true. So `pnpm` in a repo pinning pnpm@x.y.z self-switches already.
+
+# ---------------------------------------------------------------------- history ----
+
+# macOS /etc/zshrc sets SAVEHIST=1000, which throws away last week's commands. These
+# override it. INC_APPEND_HISTORY + SHARE_HISTORY make parallel tmux panes see each
+# other's history instead of the last pane to exit clobbering the file.
+HISTSIZE=100000
+SAVEHIST=100000
+HISTFILE="$HOME/.zsh_history"
+setopt HIST_IGNORE_ALL_DUPS # keep only the most recent copy of a duplicated command
+setopt HIST_IGNORE_SPACE    # a leading space keeps a command out of history entirely
+setopt HIST_REDUCE_BLANKS
+setopt INC_APPEND_HISTORY # write as you go, not only at shell exit
+setopt SHARE_HISTORY      # and share live between concurrent shells
+setopt EXTENDED_HISTORY   # record timestamps + duration
+
+# ------------------------------------------------------------------------- fzf ----
+
+# fzf was installed but its shell integration was never wired up, so Ctrl-R was still
+# zsh's plain reverse-search. This adds Ctrl-R (fuzzy history), Ctrl-T (insert a file
+# path), and Alt-C (fuzzy cd). `fzf --zsh` is the modern one-liner and replaces the old
+# key-bindings.zsh/completion.zsh sourcing.
+if command -v fzf >/dev/null 2>&1; then
+  source <(fzf --zsh)
+  # Use fd for Ctrl-T when available: respects .gitignore, so node_modules stays out.
+  if command -v fd >/dev/null 2>&1; then
+    export FZF_CTRL_T_COMMAND='fd --type f --hidden --exclude .git'
+    export FZF_ALT_C_COMMAND='fd --type d --hidden --exclude .git'
+  fi
+fi
+
+# ---------------------------------------------------------------------- zoxide ----
+
+# `z <partial>` jumps to a frecent directory. Also the backing store sesh uses to offer
+# project directories in the tmux session picker (see tmux/tmux.conf).
+# Must come after the compinit that /etc/zshrc runs, hence its position here.
+if command -v zoxide >/dev/null 2>&1; then
+  eval "$(zoxide init zsh)"
+fi
+
+# --------------------------------------------------------------------- ssh keys ----
+
+# Load SSH keys from the macOS Keychain into the agent once per session, so git over SSH
+# doesn't prompt. --apple-load-keychain is macOS-only; skip it everywhere else.
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  if ! ssh-add -l &>/dev/null; then
+    ssh-add --apple-load-keychain 2>/dev/null
+  fi
+fi
+
+# ---------------------------------------------------------------------- aliases ----
+
+alias mlx='source ~/.venvs/mlx/bin/activate'
+
+# Claude Code against different backends, each with an isolated config dir so their
+# sessions, MCP servers and auth don't mix.
+alias claude-anthropic='CLAUDE_CONFIG_DIR=$HOME/.claude-anthropic claude'
+alias claude-glm='CLAUDE_CONFIG_DIR=$HOME/.claude-glm claude'
+
+# Reload this file after editing.
+alias reload-zsh='exec zsh'

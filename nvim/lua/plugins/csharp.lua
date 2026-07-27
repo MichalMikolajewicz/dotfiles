@@ -8,6 +8,11 @@ local profile = require("config.profile")
 return {
   {
     "GustavEikaas/easy-dotnet.nvim",
+    -- Only on profiles that include C#. `profile` was required here but never used, so
+    -- easy-dotnet loaded on every profile regardless — a no-op today (both `full` and
+    -- `csharp` include it) but it made the profile switch a lie. lualine.lua already gates
+    -- the same way; this is the plugin-level equivalent.
+    cond = profile.has("csharp"),
     -- 'nvim-telescope/telescope.nvim' or 'ibhagwan/fzf-lua' or 'folke/snacks.nvim'
     -- are highly recommended for a better experience
     dependencies = { "nvim-lua/plenary.nvim", "mfussenegger/nvim-dap", "folke/snacks.nvim" },
@@ -75,10 +80,12 @@ return {
         test_runner = {
           auto_start_testrunner = true,
           hide_legend = false,
-          -- Using neotest (test.lua) for tests: let it own the .cs buffer keymaps/signs so
-          -- easy-dotnet's <leader>d/<leader>t/<leader>r/<leader>p buffer maps don't shadow dap
-          -- and neotest, and signs don't duplicate. easy-dotnet's own runner still works via :Dotnet.
-          neotest_integration = true,
+          -- easy-dotnet owns C# tests. `true` here tells it to SKIP its own .cs buffer keymaps and
+          -- gutter signs on the assumption neotest supplies them (test-runner/buffer.lua) — but
+          -- test.lua only registers neotest-vitest, so with `true` C# tests were reachable from
+          -- NEITHER surface; only the :Dotnet testrunner float worked. Keep this false and let
+          -- easy-dotnet register its own; the mappings below move them off the colliding defaults.
+          neotest_integration = false,
           ---@type "split" | "vsplit" | "float" | "buf"
           viewmode = "float",
           ---@type number|nil
@@ -100,11 +107,28 @@ return {
             build_failed = "󰒡",
           },
           mappings = {
-            run_test_from_buffer = { lhs = "<leader>r", desc = "run test from buffer" },
-            run_all_tests_from_buffer = { lhs = "<leader>t", desc = "Run all tests in file" },
+            -- ── .cs BUFFER maps ──────────────────────────────────────────────────────────
+            -- These four are the only ones set on your own buffers (test-runner/buffer.lua);
+            -- everything below is local to the testrunner float and collides with nothing.
+            --
+            -- The plugin defaults (<leader>r/t/d/p) are unusable here. A buffer-local <leader>d is
+            -- a COMPLETE mapping, so it fires the moment you press it and nvim never waits for the
+            -- rest — which makes the whole global <leader>d* dap group unreachable in exactly the
+            -- files you debug. <leader>t does the same to LazyVim's <leader>t* test group.
+            --
+            -- Aliased onto LazyVim test.core's neotest keys instead: same action, same key, so
+            -- muscle memory carries between .ts and .cs. Buffer-local wins inside C# test files;
+            -- .ts files still get real neotest.
+            --
+            -- Note: easy-dotnet only attaches these to files where it has DISCOVERED tests. Before
+            -- discovery runs, <leader>tr in a .cs file falls through to the global neotest stub and
+            -- reports no adapter — open the runner once (<leader>ts) and they appear.
+            run_test_from_buffer = { lhs = "<leader>tr", desc = "Run nearest test" },
+            run_all_tests_from_buffer = { lhs = "<leader>tt", desc = "Run all tests in file" },
+            debug_test_from_buffer = { lhs = "<leader>td", desc = "Debug nearest test" },
+            peek_stack_trace_from_buffer = { lhs = "<leader>to", desc = "Peek test output" },
+            -- ── testrunner-window maps (buffer-local to the float) ───────────────────────
             get_build_errors = { lhs = "<leader>e", desc = "get build errors" },
-            peek_stack_trace_from_buffer = { lhs = "<leader>p", desc = "peek stack trace from buffer" },
-            debug_test_from_buffer = { lhs = "<leader>d", desc = "run test from buffer" },
             debug_test = { lhs = "<leader>d", desc = "debug test" },
             go_to_file = { lhs = "<leader>g", desc = "go to file" },
             run_all = { lhs = "<leader>R", desc = "run all tests" },
@@ -162,7 +186,11 @@ return {
         },
         diagnostics = {
           default_severity = "error",
-          setqflist = false,
+          -- Roslyn only publishes diagnostics for files that are OPEN, so ]e can never reach an
+          -- error in a file you haven't visited. `:Dotnet diagnostic` asks the server for the whole
+          -- solution instead; setqflist mirrors the result into the quickfix list, which makes
+          -- ]q/[q and <leader>xQ work on solution-wide errors. See <leader>xe/<leader>xw below.
+          setqflist = true,
         },
         outdated = {
           mappings = {
@@ -193,27 +221,33 @@ return {
       })
 
       -- ── Diagnostics: drop stale snapshot on save (one file at a time) ───────────
-      -- Fixes two C# annoyances: errors that only vanish after a rebuild, and the
-      -- same error shown twice. Root cause: easy-dotnet's on-demand `:Dotnet
-      -- diagnostics` writes into its OWN namespace ("easy-dotnet-diagnostics") — a
-      -- workspace *snapshot* the live Roslyn LSP never clears, so it lingers and
-      -- overlaps the LSP's live diagnostics (also why <leader>xx/Trouble looked
-      -- flaky). The live LSP namespace is left untouched.
+      -- Fixes two C# annoyances: errors that only vanish after a rebuild, and the same error
+      -- shown twice.
       --
-      -- This is deliberately cheap and per-buffer — it does NOT re-analyze the
-      -- project (Roslyn does that on its own schedule). It only drops the stale
-      -- cached snapshot for the ONE file you just edited/saved, and only when that
-      -- snapshot actually has something for it. If you never run `:Dotnet
-      -- diagnostics`, snapshot_ns caches to `false` and the callback is a no-op.
-      -- update_in_insert stays OFF so typing is lag-free; the live LSP already
-      -- re-pulls on InsertLeave, so by the time you :w its diagnostics are fresh.
-      local snapshot_ns ---@type number|false|nil
+      -- Root cause, and it is NOT the obvious one. easy-dotnet's `:Dotnet diagnostic` looks like
+      -- it writes into its own "easy-dotnet-diagnostics" namespace, but that's only a fallback:
+      -- when a Roslyn client is attached (always here — preload_roslyn) it overrides the target
+      -- with vim.lsp.diagnostic.get_namespace(client.id). Called with no pull_id, that returns the
+      -- client's PUSH namespace, "nvim.lsp.easy_dotnet.<id>". Roslyn is a PULL provider, so its
+      -- live diagnostics land in "nvim.lsp.easy_dotnet.<id>.<provider_id>" — a DIFFERENT namespace
+      -- that never clears the snapshot. Hence: every open file renders each error twice, and fixed
+      -- errors linger until the next full workspace run. (An earlier version of this hook cleared
+      -- "easy-dotnet-diagnostics", which nothing ever writes to, so it was a silent no-op.)
+      --
+      -- Clearing the push namespace for the saved buffer keeps the useful half of the workspace
+      -- run — solution-wide errors for files you have NOT opened stay put — while letting live
+      -- Roslyn own the file in front of you.
+      --
+      -- Deliberately cheap and per-buffer: it does NOT re-analyze the project (Roslyn does that on
+      -- its own schedule), and it only touches the ONE file you just edited/saved, and only when
+      -- that namespace actually has something for it. update_in_insert stays OFF so typing is
+      -- lag-free; the live LSP re-pulls on InsertLeave, so by the time you :w it's fresh.
       local function clear_snapshot(buf)
-        if snapshot_ns == nil then
-          snapshot_ns = vim.api.nvim_get_namespaces()["easy-dotnet-diagnostics"] or false
-        end
-        if snapshot_ns and vim.diagnostic.get(buf, { namespace = snapshot_ns })[1] then
-          vim.diagnostic.reset(snapshot_ns, buf)
+        for _, client in ipairs(vim.lsp.get_clients({ bufnr = buf, name = "easy_dotnet" })) do
+          local ok, ns = pcall(vim.lsp.diagnostic.get_namespace, client.id)
+          if ok and ns and vim.diagnostic.get(buf, { namespace = ns })[1] then
+            vim.diagnostic.reset(ns, buf)
+          end
         end
       end
       local diag_augroup = vim.api.nvim_create_augroup("easy_dotnet_diagnostics", { clear = true })
@@ -223,15 +257,38 @@ return {
         callback = function(args) clear_snapshot(args.buf) end,
       })
 
-      -- Example command
       vim.api.nvim_create_user_command("Secrets", function()
         dotnet.secrets()
       end, {})
 
-      -- Example keybinding
       vim.keymap.set("n", "<C-p>", function()
         vim.cmd("Dotnet run profile default")
-      end)
+      end, { desc = "Run default profile (.NET)" })
+
+      -- ── Solution-wide errors ────────────────────────────────────────────────────────
+      -- The gap these fill: Roslyn reports diagnostics only for OPEN files, so ]e/[e and Trouble
+      -- can't see an error in a file you've never visited — the classic "it builds red but the
+      -- editor looks clean" situation. These ask the server for the entire solution, load each
+      -- offending file, and (via setqflist above) fill the quickfix list so ]q/[q and <leader>xQ
+      -- walk them. Under LazyVim's <leader>x "diagnostics/quickfix" group; xe/xw are both free.
+      vim.keymap.set("n", "<leader>xe", "<cmd>Dotnet diagnostic errors<cr>", { desc = "Solution Errors (.NET)" })
+      vim.keymap.set("n", "<leader>xw", "<cmd>Dotnet diagnostic warnings<cr>", {
+        desc = "Solution Errors + Warnings (.NET)",
+      })
+
+      -- Parity with neotest's <leader>ts summary. Buffer-local so it only shadows the neotest key
+      -- in .NET buffers — and it's the key that makes the runner discover tests, which is what
+      -- registers the <leader>tr/tt/td/to buffer maps configured above.
+      vim.api.nvim_create_autocmd("FileType", {
+        group = vim.api.nvim_create_augroup("easy_dotnet_testrunner_key", { clear = true }),
+        pattern = { "cs", "fsharp", "razor" },
+        callback = function(args)
+          vim.keymap.set("n", "<leader>ts", "<cmd>Dotnet testrunner<cr>", {
+            buffer = args.buf,
+            desc = "Test Runner (.NET)",
+          })
+        end,
+      })
     end,
   },
 }

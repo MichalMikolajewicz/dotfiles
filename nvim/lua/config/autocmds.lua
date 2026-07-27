@@ -25,6 +25,15 @@ end
 -- LazyVim defaults shiftwidth/tabstop to 2 everywhere; web/node ecosystems (JS, TS,
 -- JSX/TSX, HTML, CSS, Vue, Svelte...) conventionally use 4. Override per-filetype
 -- rather than changing the global default.
+--
+-- ...but only as a PERSONAL FALLBACK. Neovim's built-in editorconfig support runs on
+-- BufNewFile/BufRead/BufFilePost, i.e. BEFORE FileType — so without the guard below this
+-- autocmd silently overrode any repo's .editorconfig. In a repo pinning indent_size=2 you
+-- would type 4-space indents, then prettier-on-save (options.lua) would rewrite them back
+-- to 2: churn on every save, and wrong indentation in any file prettier doesn't cover.
+-- The repo's committed convention outranks a personal default, so bail when one exists.
+-- (`vim.b.editorconfig` holds the table of *applied* properties — `{}` when no
+-- .editorconfig matched — so test for the keys, not for truthiness.)
 vim.api.nvim_create_autocmd("FileType", {
   pattern = {
     "javascript",
@@ -41,26 +50,29 @@ vim.api.nvim_create_autocmd("FileType", {
     "svelte",
   },
   callback = function()
+    local ec = vim.b.editorconfig
+    if type(ec) == "table" and (ec.indent_size or ec.tab_width) then
+      return
+    end
     vim.bo.shiftwidth = 4
     vim.bo.tabstop = 4
     vim.bo.softtabstop = 4
   end,
 })
 
--- Pin format-on-save OFF for yaml + js/ts. LazyVim's format-on-save (BufWritePre →
+-- Pin format-on-save OFF for yaml only. LazyVim's format-on-save (BufWritePre →
 -- LazyVim.format) checks `vim.b.autoformat` first (buffer-local wins over `vim.g.autoformat`),
 -- so a buffer-local false here survives `<leader>uf` flipping the GLOBAL toggle on for other
 -- languages. Explicit formatting still works: `<leader>cf` / `:LazyFormat` call format() with
--- force=true, which bypasses the enabled() check entirely. Global autoformat is already false
--- (options.lua); this just makes the guarantee explicit per-filetype.
+-- force=true, which bypasses the enabled() check entirely.
+--
+-- WHY yaml stays pinned while js/ts no longer is: prettier mangles Helm/k8s templates —
+-- Go template directives ({{- if }}) inside yaml aren't valid yaml, so prettier either errors
+-- or reflows them into something that no longer templates. js/ts is now governed by
+-- `vim.g.lazyvim_prettier_needs_config` (options.lua): prettier runs on save only where the
+-- repo committed a prettier config, which is precisely where its output is the agreed format.
 vim.api.nvim_create_autocmd("FileType", {
-  pattern = {
-    "yaml",
-    "javascript",
-    "javascriptreact",
-    "typescript",
-    "typescriptreact",
-  },
+  pattern = { "yaml" },
   callback = function()
     vim.b.autoformat = false
   end,

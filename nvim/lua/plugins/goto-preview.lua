@@ -14,8 +14,11 @@ return {
       -- but bumping this means most types are visible in full without needing to.
       width = 140,
       height = 35,
-      -- LazyVim's default picker resolves to Snacks (no telescope installed here), so use it
-      -- for the references-list UI too instead of pulling in telescope as a dependency.
+      -- Snacks for the references-list UI. (LazyVim's *picker* here is actually fzf-lua,
+      -- because lazyvim.json pins install_version = 7 and that predates the switch to
+      -- snacks.picker — but goto-preview's snacks provider is independent of that choice and
+      -- snacks is installed regardless, so this stays the right call. Not telescope: it isn't
+      -- installed and would be a dependency added for one list.)
       references = { provider = "snacks" },
     },
     keys = {

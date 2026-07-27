@@ -10,9 +10,11 @@ return {
       --   'Foo' accepting a first argument of type 'string' could be found (missing a using?)
       -- virtual_lines wraps the whole message; current_line=true expands ONLY the line under the
       -- cursor so a multi-error file doesn't shove your code around — walk the list with ]e/[e
-      -- (next/prev ERROR, LazyVim default) and each expands as you land. Native nvim 0.11+ → no
-      -- plugin (lsp_lines.nvim not needed). Calm-off: <leader>ud hides all diagnostics. Browsing
-      -- many: <leader>xX (Trouble workspace). This deep-merges LazyVim's signs/underline/severity_sort.
+      -- (next/prev ERROR) and each expands as you land. Those are re-mapped in config/keymaps.lua to
+      -- drop LazyVim's float, which was a second copy of the text virtual_lines already shows. Native
+      -- nvim 0.11+ → no plugin (lsp_lines.nvim not needed). Calm-off: <leader>ud hides all
+      -- diagnostics. Browsing many: <leader>xx (Trouble, whole workspace) or <leader>xX (this buffer
+      -- only). This deep-merges LazyVim's signs/underline/severity_sort.
       diagnostics = {
         virtual_text = false,
         virtual_lines = { current_line = true },
@@ -30,6 +32,19 @@ return {
         -- here is sufficient — LazyVim passes opts.servers to mason-lspconfig, which
         -- auto-installs html-lsp (a Node package) and enables it. No separate ensure_installed.
         html = {},
+
+        -- Mason leftovers, explicitly OFF. LazyVim calls mason-lspconfig with
+        -- `automatic_enable = { exclude = mason_exclude }` and only collects a server into
+        -- mason_exclude when it is explicitly `enabled = false`. So any server still sitting
+        -- in ~/.local/share/nvim/mason from a previously-enabled extra keeps attaching with
+        -- ZERO configuration. `enabled = false` is the declarative fix and — unlike
+        -- :MasonUninstall — survives a reinstall.
+        --
+        -- biome: no repo here uses it, and an unconfigured biome LSP (no biome.json) offers
+        -- formatting alongside prettier AND eslint-lsp — three formatters racing on one buffer.
+        biome = { enabled = false },
+        -- pyright: leftover from a removed python extra; attaches in JS/TS repos for nothing.
+        pyright = { enabled = false },
       },
     },
   },

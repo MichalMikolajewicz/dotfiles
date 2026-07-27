@@ -1,0 +1,91 @@
+# Git conventions, symlinked to ~/.config/git/config by install.sh.
+#
+# IDENTITY IS DELIBERATELY ABSENT. Git reads $XDG_CONFIG_HOME/git/config first and
+# ~/.gitconfig second, and the later file wins — so user.name / user.email stay in the
+# machine-local ~/.gitconfig (different identity for work vs personal machines) while
+# everything portable lives here. `git config --global ...` keeps writing to ~/.gitconfig
+# as long as that file exists, so nothing about the existing workflow changes.
+#
+# Sibling file ~/.config/git/ignore (global excludes, not in this repo) is picked up
+# automatically by git and is untouched by install.sh.
+
+[init]
+	defaultBranch = main
+
+[pull]
+	# Rebase instead of creating a merge commit on every `git pull`. Without this git
+	# nags on each pull in repos that have diverged.
+	rebase = true
+
+[rebase]
+	autoSquash = true
+	# Stash dirty worktree before a rebase and pop it after, instead of refusing to start.
+	autoStash = true
+
+[push]
+	# `git push` on a fresh local branch just works instead of erroring with
+	# "fatal: The current branch has no upstream branch".
+	autoSetupRemote = true
+	# Push annotated tags reachable from the pushed commits.
+	followTags = true
+
+[fetch]
+	# Drop local refs for branches deleted on the remote — otherwise `git branch -a`
+	# accumulates every merged-and-deleted PR branch forever.
+	prune = true
+	pruneTags = true
+
+[rerere]
+	# REuse REcorded REsolution: remember how a conflict was resolved and replay it
+	# automatically next time the same one appears. Worth a lot during a long rebase
+	# where the same hunk conflicts on several commits.
+	enabled = true
+	autoUpdate = true
+
+[diff]
+	# histogram produces noticeably more readable hunks than the default myers,
+	# especially for reordered/refactored blocks.
+	algorithm = histogram
+	# Colour moved lines differently from real additions/deletions.
+	colorMoved = zebra
+	colorMovedWS = allow-indentation-change
+
+[merge]
+	# zdiff3 shows the common ancestor in conflict markers, so you can see what the
+	# other side actually changed rather than guessing from two variants.
+	conflictStyle = zdiff3
+
+[branch]
+	# Most-recently-committed first — matches how you actually think about branches.
+	sort = -committerdate
+
+[tag]
+	sort = -version:refname
+
+[log]
+	date = iso
+
+[column]
+	ui = auto
+
+[core]
+	# Don't paginate output that already fits on screen.
+	pager = less -FRX
+
+# Optional: syntax-highlighted, side-by-side diffs. lazygit already covers most diff
+# reading here, so delta is not a dependency — uncomment after `brew install git-delta`.
+# [core]
+# 	pager = delta
+# [interactive]
+# 	diffFilter = delta --color-only
+# [delta]
+# 	navigate = true
+# 	line-numbers = true
+
+[alias]
+	st = status -sb
+	lg = log --oneline --graph --decorate -20
+	last = log -1 --stat
+	unstage = restore --staged
+	# Branches by last commit, most recent first, with the subject line.
+	recent = branch --sort=-committerdate --format='%(committerdate:short) %(refname:short) %(contents:subject)'

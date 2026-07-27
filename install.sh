@@ -50,6 +50,12 @@ link() {
 link "$DOTFILES/nvim" "$HOME/.config/nvim"
 link "$DOTFILES/tmux" "$HOME/.config/tmux"
 link "$DOTFILES/ghostty" "$HOME/.config/ghostty"
+link "$DOTFILES/zsh/zshrc" "$HOME/.zshrc"
+
+# git: conventions here, identity NOT here. Git reads $XDG_CONFIG_HOME/git/config first
+# and ~/.gitconfig second, and the later file wins on conflicts — so ~/.gitconfig stays
+# machine-local for user.name/user.email while the shared settings live in the repo.
+link "$DOTFILES/git/config" "$HOME/.config/git/config"
 
 # lazygit config path isn't XDG-consistent across platforms
 if [ "$(uname)" = "Darwin" ]; then
@@ -138,12 +144,73 @@ check_image_tools() {
     return 0
   fi
 
+  # Every branch ends in `|| true`: these tools are optional garnish for Snacks.image, and
+  # `set -e` at the top of this script means a failed `brew install` — or merely a `[ ]` test
+  # returning 1 as the function's last statement — would abort the whole install. That is how
+  # the old `brew install mermaid` (wrong formula name; it is mermaid-cli) killed the run
+  # before check_shell_tools ever executed.
   if [ "$(uname)" = "Darwin" ] && command -v brew &>/dev/null; then
-    [ "$need_magick" -eq 1 ] && brew install imagemagick && echo "installed imagemagick"
-    [ "$need_mmdc"   -eq 1 ] && brew install mermaid    && echo "installed mermaid (mmdc)"
+    if [ "$need_magick" -eq 1 ]; then
+      brew install imagemagick && echo "installed imagemagick" || echo "warn    imagemagick install failed"
+    fi
+    if [ "$need_mmdc" -eq 1 ]; then
+      brew install mermaid-cli && echo "installed mermaid-cli (mmdc)" || echo "warn    mermaid-cli install failed"
+    fi
   else
     [ "$need_magick" -eq 1 ] && echo "warn    imagemagick not found – install it for Snacks.image (non-PNG support)"
     [ "$need_mmdc"   -eq 1 ] && echo "warn    mmdc not found – install @mermaid-js/mermaid-cli for Mermaid diagram rendering"
   fi
+  return 0
 }
 check_image_tools
+
+# Check / install the CLI tools zsh/zshrc and tmux.conf integrate with.
+#   fnm    – per-project Node versions (.nvmrc / .node-version / engines.node)
+#   zoxide – `z` frecency jumping, and the directory source sesh offers
+#   sesh   – tmux session picker bound to M-s
+#
+# All three are OPTIONAL: zsh/zshrc and tmux.conf guard every use behind
+# `command -v`, so a machine without them gets a working shell and tmux, just
+# without those bindings. Same policy as check_image_tools — auto-install on
+# macOS/Homebrew, warn elsewhere.
+#   linux: cargo install fnm zoxide | or see each project's release page
+#   sesh:  go install github.com/joshmedeski/sesh/v2@latest
+check_shell_tools() {
+  local missing=()
+  for tool in fnm zoxide sesh; do
+    command -v "$tool" &>/dev/null || missing+=("$tool")
+  done
+
+  if [ "${#missing[@]}" -eq 0 ]; then
+    echo "ok      fnm + zoxide + sesh already present"
+    return 0
+  fi
+
+  # Same `|| true` discipline as check_image_tools: optional tools must never abort set -e.
+  if [ "$(uname)" = "Darwin" ] && command -v brew &>/dev/null; then
+    brew install "${missing[@]}" && echo "installed ${missing[*]}" \
+      || echo "warn    install failed for: ${missing[*]} – integrations stay off"
+  else
+    echo "warn    not found: ${missing[*]} – shell/tmux integrations for these stay off"
+  fi
+  return 0
+}
+check_shell_tools
+
+# fnm's `default` alias must resolve to something, or --use-on-cd (zsh/zshrc) errors and
+# interactively prompts "Requested version default is not currently installed" every time
+# you cd OUT of a directory that pins a Node version. Pointing it at `system` keeps the
+# baseline `node` as whatever the OS provides, so fnm only ever adds per-project switching.
+# Not overwritten if a real version is already the default — that's a deliberate choice.
+configure_fnm_default() {
+  command -v fnm &>/dev/null || return 0
+  if fnm list 2>/dev/null | grep -q 'default'; then
+    echo "ok      fnm default alias already set"
+  else
+    fnm alias system default &>/dev/null \
+      && echo "linked  fnm default -> system (baseline node unchanged)" \
+      || echo "warn    could not set fnm default alias"
+  fi
+  return 0
+}
+configure_fnm_default

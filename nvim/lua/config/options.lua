@@ -13,11 +13,24 @@ end
 -- Move the line-length guide out from the cramped 80-column convention.
 vim.opt.colorcolumn = "160"
 
--- Disable LazyVim's format-on-save by default. On-save formatting (prettier via
--- conform.nvim) reflows whole files to its own tabWidth/printWidth and fights the
--- indent settings set above per filetype. Toggle back on per-buffer with <leader>uF
--- (or globally with <leader>uf); format once manually with <leader>cf.
-vim.g.autoformat = false
+-- Put the git root ahead of the LSP root when resolving "the project".
+-- LazyVim's default is { "lsp", { ".git", "lua" }, "cwd" }, and in a pnpm/npm workspace the
+-- LSP root is the *package* (vtsls roots on the nearest package.json/tsconfig.json). That is
+-- correct for the language server — one server per package is what you want — but it also
+-- scoped <leader>ff / <leader>sg to the current package, so a file in a sibling package was
+-- simply unfindable. Git root makes the whole monorepo searchable.
+-- The narrow variants are still one shift away: <leader>fF (files, cwd) and <leader>sG
+-- (grep, cwd). Revert by deleting this line if per-package scoping is preferred.
+vim.g.root_spec = { { ".git" }, "lsp", "cwd" }
+
+-- Format-on-save is ON (LazyVim default), but prettier only runs in projects that
+-- committed a prettier config (.prettierrc, prettier key in package.json, ...). That is the
+-- distinction that used to be missing: blanket-off meant repos whose team already agreed on
+-- a format never got it, while blanket-on reflowed unrelated repos to prettier's defaults.
+-- `needs_config` makes conform's prettier entry conditional on that config existing, so a
+-- repo without one is left completely untouched on save.
+-- Escape hatches unchanged: <leader>uF per-buffer, <leader>uf global, <leader>cf format now.
+vim.g.lazyvim_prettier_needs_config = true
 
 -- No swap files. In a parallel-editing workflow (nvim + VS Code/Copilot) vim's .swp
 -- "crash recovery" only ever surfaces as false-alarm "Swap file already exists / another
