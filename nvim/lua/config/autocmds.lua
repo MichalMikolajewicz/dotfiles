@@ -66,6 +66,22 @@ vim.api.nvim_create_autocmd("FileType", {
   end,
 })
 
+-- LSP inlay hints (inferred types) render via the `LspInlayHint` highlight group, which
+-- gruvbox-material (and most colorschemes) just links to `LineNr` — same weight as real code,
+-- so an inferred `: string` looks identical to one you typed yourself. Force italic on top of
+-- whatever color the active colorscheme resolves to, so hints stay visually "generated" no
+-- matter which of the installed colorschemes (plugins/colorscheme.lua) is active.
+local function style_inlay_hints()
+  local hl = vim.api.nvim_get_hl(0, { name = "LspInlayHint", link = false })
+  hl.italic = true
+  vim.api.nvim_set_hl(0, "LspInlayHint", hl)
+end
+vim.api.nvim_create_autocmd("ColorScheme", {
+  group = vim.api.nvim_create_augroup("inlay-hint-style", { clear = true }),
+  callback = style_inlay_hints,
+})
+style_inlay_hints()
+
 -- Auto-reload buffers changed on disk (e.g. VS Code/Copilot saved the file you also have open
 -- in nvim). autoread is on by default, but nvim only re-checks the file on a few events, so
 -- without this you can still land on a stale buffer or get a "file changed since reading it"
