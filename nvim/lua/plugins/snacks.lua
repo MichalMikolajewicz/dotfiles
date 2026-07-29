@@ -15,6 +15,10 @@ return {
     "folke/snacks.nvim",
     opts = {
       image = { enabled = true },
+      -- Fully disabled: it animates ANY topline change bigger than one line
+      -- (snacks/scroll.lua `M.check`), so counted motions like `123j`, gg/G, {/},
+      -- <C-d>/<C-u> etc. all became slow ~200ms flights instead of instant jumps.
+      scroll = { enabled = false },
       lazygit = {
         theme = {
           selectedLineBgColor = { bg = "SnacksLazygitSelectedLine" },
