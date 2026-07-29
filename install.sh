@@ -214,22 +214,3 @@ configure_fnm_default() {
   return 0
 }
 configure_fnm_default
-
-# lazygit installed via `micromamba install lazygit` only lands on PATH through
-# micromamba's shell-activation hook, which runs in interactive shells. Neovim's
-# job spawner (Snacks lazygit, bound to <leader>gg) uses whatever PATH it
-# inherited at startup instead — so lazygit works typed into a plain terminal
-# but fails from inside nvim. Symlinking the binary into ~/.local/bin sidesteps
-# activation entirely, since zsh/zshrc prepends that dir unconditionally.
-link_micromamba_lazygit() {
-  command -v micromamba &>/dev/null || return 0
-  local root="${MAMBA_ROOT_PREFIX:-$HOME/micromamba}"
-  local found
-  found="$(find "$root" -maxdepth 4 -type f -name lazygit 2>/dev/null | head -1)"
-  if [ -z "$found" ]; then
-    echo "ok      lazygit not installed via micromamba, skipping"
-    return 0
-  fi
-  link "$found" "$HOME/.local/bin/lazygit"
-}
-link_micromamba_lazygit
