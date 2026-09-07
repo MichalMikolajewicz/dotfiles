@@ -122,11 +122,45 @@ fi
 
 # ---------------------------------------------------------------------- zoxide ----
 
-# `z <partial>` jumps to a frecent directory. Also the backing store sesh uses to offer
-# project directories in the tmux session picker (see tmux/tmux.conf).
-# Must come after the compinit that /etc/zshrc runs, hence its position here.
+# Frecency-ranked directory jumping. `--cmd cd` REPLACES the builtin cd rather than adding a
+# `z` next to it: `cd ../src`, `cd -`, `cd` with no argument all still behave normally, but
+# an argument that isn't a path — `cd kafka` — jumps to the highest-ranked directory matching
+# it. That's the point of taking over cd: no new verb to remember, so the habit you already
+# have starts jumping after a few days of building up the database.
+#   cd foo bar    match on several fragments of the path
+#   cdi foo       pick from the matches in an fzf list
+#   z / zi        kept as aliases, so the older muscle memory still works
+# The one cost: a mistyped path is no longer an error, it silently jumps somewhere ranked
+# close. `cd ./typo` (an explicit relative path) still errors like before.
+#
+# Also the backing store sesh uses to offer project directories in the tmux session picker
+# (see tmux/tmux.conf). Must come after the compinit that /etc/zshrc runs, hence its
+# position here.
 if command -v zoxide >/dev/null 2>&1; then
-  eval "$(zoxide init zsh)"
+  eval "$(zoxide init zsh --cmd cd)"
+  alias z='cd'
+  alias zi='cdi'
+fi
+
+# ------------------------------------------------------------------------ yazi ----
+
+# Terminal file manager: a two/three-pane browser with previews, vim motions, and `y`/`p`
+# for real file operations. Run as `y` rather than `yazi` so the shell FOLLOWS you: yazi
+# writes the directory you quit from to --cwd-file and this wrapper cds there, which plain
+# `yazi` can't do (a child process cannot change its parent's directory). Straight from the
+# yazi docs.
+#   q  quit, taking the shell with you      Q  quit, leaving the shell where it was
+# builtin cd on purpose — this must be a literal directory change, not a zoxide jump.
+if command -v yazi >/dev/null 2>&1; then
+  y() {
+    local tmp cwd
+    tmp="$(mktemp -t yazi-cwd.XXXXXX)" || return 1
+    yazi "$@" --cwd-file="$tmp"
+    if cwd="$(command cat -- "$tmp")" && [ -n "$cwd" ] && [ "$cwd" != "$PWD" ]; then
+      builtin cd -- "$cwd"
+    fi
+    rm -f -- "$tmp"
+  }
 fi
 
 # --------------------------------------------------------------------- ssh keys ----

@@ -17,13 +17,17 @@ still gets a working shell and editor.
 - [tmux](https://github.com/tmux/tmux) >= 3.2 — splits, popups, seamless `<C-h/j/k/l>`
 - git
 
-Optional. `install.sh` installs these automatically on macOS/Homebrew and warns elsewhere;
-nothing breaks without them:
+Optional, and `install.sh` installs them for you: Homebrew on macOS, and on **Linux** a
+prebuilt release binary into `~/.local/bin` — no sudo, no package manager — falling back to
+a `cargo` / `go` build when there's no asset for the architecture. If neither route works it
+logs a warning and carries on, so a locked-down devpod just ends up without the tool:
 
 | Tool | What it enables |
 |------|-----------------|
 | [fnm](https://github.com/Schniz/fnm) | per-project Node versions (`.nvmrc` / `.node-version` / `engines.node`) |
-| [zoxide](https://github.com/ajeetdsouza/zoxide) | `z` frecency jumping; also the directory source for sesh |
+| [zoxide](https://github.com/ajeetdsouza/zoxide) | frecency jumping, wired into `cd` itself; also the directory source for sesh |
+| [jless](https://github.com/PaulJuliusMartinez/jless) | pager for JSON — `... \| jless`, collapse/expand, `/` search, vim motions |
+| [yazi](https://github.com/sxyazi/yazi) | terminal file manager on `y` (with poppler + sevenzip for previews) |
 | [sesh](https://github.com/joshmedeski/sesh) | tmux session picker on `prefix + s` |
 | [lazygit](https://github.com/jesseduffield/lazygit) | `<leader>gg` (nvim) or `prefix + g` (tmux popup) |
 | [k9s](https://github.com/derailed/k9s) | `<leader>9` (nvim floating terminal) |
@@ -102,7 +106,9 @@ dotfiles/
 │   └── plugins/             TPM-managed (gitignored)
 ├── ghostty/config           symlinked to ~/.config/ghostty
 ├── lazygit/config.yml       symlinked (platform-dependent path)
-├── docs/nvim-skills.md      personal cheat-sheet
+├── docs/
+│   ├── nvim-skills.md       personal cheat-sheet
+│   └── yazi-skills.md       yazi's default keymap, grouped by task
 └── install.sh
 ```
 
@@ -117,8 +123,13 @@ dotfiles/
 ## zsh
 
 `zsh/zshrc` covers PATH (dotnet, netcoredbg, Antigravity, uv), history (100k entries, shared
-between panes), fzf keybindings (`Ctrl-R` history, `Ctrl-T` files, `Alt-C` cd), zoxide, and
-fnm. Every block is guarded, so it loads clean on a machine with none of it installed.
+between panes), fzf keybindings (`Ctrl-R` history, `Ctrl-T` files, `Alt-C` cd), zoxide, yazi,
+and fnm. Every block is guarded, so it loads clean on a machine with none of it installed.
+
+| Command | What it does |
+|---------|--------------|
+| `cd <fragment>` | zoxide owns `cd` (`--cmd cd`): a real path behaves normally, anything else jumps to the highest-ranked directory matching it. `cdi` picks from a list; `z` / `zi` are aliases for the two. The cost of the takeover: a mistyped bare name jumps somewhere instead of erroring. |
+| `y` | yazi, wrapped so the shell follows you out — quit with `q` and you land in the directory you were browsing, `Q` leaves the shell where it was. |
 
 ### Node versions
 
