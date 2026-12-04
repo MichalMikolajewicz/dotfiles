@@ -1,29 +1,10 @@
 -- Autocmds are automatically loaded on the VeryLazy event.
 -- Default autocmds: https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/autocmds.lua
 
--- Over SSH, mirror yanks to the host clipboard via OSC52 — so text yanked in nvim is
--- pasteable in the SSH client's OS (e.g. Windows Terminal → Windows clipboard).
--- macOS already uses pbcopy, so this runs only inside SSH sessions. The whole thing is
--- wrapped in pcall so it can never throw, no matter the machine.
-if vim.env.SSH_CONNECTION or vim.env.SSH_TTY then
-  vim.api.nvim_create_autocmd("TextYankPost", {
-    callback = function()
-      if vim.v.event.operator ~= "y" then
-        return
-      end
-      pcall(function()
-        local tty = io.open("/dev/tty", "w")
-        if tty then
-          tty:write(("\27]52;c;%s\7"):format(vim.base64.encode(table.concat(vim.v.event.regcontents, "\n"))))
-          tty:close()
-        end
-      end)
-    end,
-  })
-end
+-- (Yank → host clipboard over SSH/devpod is handled by the clipboard provider in options.lua.)
 
 -- LazyVim defaults shiftwidth/tabstop to 2 everywhere; web/node ecosystems (JS, TS,
--- JSX/TSX, HTML, CSS, Vue, Svelte...) conventionally use 4. Override per-filetype
+-- JSX/TSX, HTML, CSS, Vue, Svelte...) and C# conventionally use 4. Override per-filetype
 -- rather than changing the global default.
 --
 -- ...but only as a PERSONAL FALLBACK. Neovim's built-in editorconfig support runs on
@@ -34,6 +15,10 @@ end
 -- The repo's committed convention outranks a personal default, so bail when one exists.
 -- (`vim.b.editorconfig` holds the table of *applied* properties — `{}` when no
 -- .editorconfig matched — so test for the keys, not for truthiness.)
+--
+-- "cs" is here for the same reason: easy-dotnet's cindent (csharp.lua) honors
+-- expandtab/shiftwidth but doesn't set them, so with no repo .editorconfig a .cs buffer
+-- silently inherited the global 2-space default instead of C#'s standard 4-space indent.
 vim.api.nvim_create_autocmd("FileType", {
   pattern = {
     "javascript",
@@ -48,6 +33,7 @@ vim.api.nvim_create_autocmd("FileType", {
     "jsonc",
     "vue",
     "svelte",
+    "cs",
   },
   callback = function()
     local ec = vim.b.editorconfig

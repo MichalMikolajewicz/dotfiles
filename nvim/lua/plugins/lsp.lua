@@ -15,9 +15,29 @@ return {
       -- nvim 0.11+ → no plugin (lsp_lines.nvim not needed). Calm-off: <leader>ud hides all
       -- diagnostics. Browsing many: <leader>xx (Trouble, whole workspace) or <leader>xX (this buffer
       -- only). This deep-merges LazyVim's signs/underline/severity_sort.
+      --
+      -- `format` caps how many rows that expansion can cost you. Nothing in nvim's virtual_lines
+      -- renderer bounds this natively — checked $VIMRUNTIME/lua/vim/diagnostic.lua: every `\n` in
+      -- diagnostic.message becomes one more virtual line, unconditionally (virt_lines_overflow =
+      -- "scroll" only wraps a single overlong ROW horizontally; it does nothing vertically). A
+      -- verbose Roslyn generic-constraint error or a ts-error-translator-expanded TS message can
+      -- run 20-40 lines and bury the rest of the buffer. `format` runs before that `\n`-split, so
+      -- it's the only lever: keep just the first line, hard-cap it, and point at the bounded float
+      -- (<leader>cd, see config/keymaps.lua) for the rest.
       diagnostics = {
         virtual_text = false,
-        virtual_lines = { current_line = true },
+        virtual_lines = {
+          current_line = true,
+          format = function(diagnostic)
+            local first_line = diagnostic.message:match("^[^\n]*")
+            local truncated = diagnostic.message:find("\n") ~= nil or #first_line > 180
+            if #first_line > 180 then
+              first_line = first_line:sub(1, 180)
+            end
+            local msg = diagnostic.code and string.format("%s: %s", diagnostic.code, first_line) or first_line
+            return truncated and (msg .. " …  (<leader>cd for full)") or msg
+          end,
+        },
       },
       inlay_hints = {
         -- C# only: Roslyn (via easy-dotnet) floods .cs buffers with type + parameter-name

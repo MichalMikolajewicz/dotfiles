@@ -20,19 +20,7 @@ return {
       local dotnet = require("easy-dotnet")
       -- Options are not required
       dotnet.setup({
-        managed_terminal = {
-          auto_hide = true, -- auto hides terminal if exit code is 0
-          auto_hide_delay = 1000, -- delay before auto hiding, 0 = instant
-          mappings = {
-            next_tab = { lhs = "<Tab>", desc = "Next terminal tab" },
-            prev_tab = { lhs = "<S-Tab>", desc = "Previous terminal tab" },
-            new_terminal = { lhs = "+", desc = "New user terminal" },
-            close_terminal = { lhs = "X", desc = "Close current terminal tab" },
-            hide_panel = { lhs = "q", desc = "Hide terminal panel" },
-          },
-        },
-        -- Optional configuration for external terminals (matches nvim-dap structure)
-        external_terminal = nil,
+        -- managed_terminal / external_terminal / projx_lsp: easy-dotnet defaults are fine as-is.
         projx_lsp = {
           enabled = true,
         },
@@ -49,63 +37,39 @@ return {
           auto_refresh_codelens = true,
           suggest_updates = true, -- Periodically suggest roslyn-language-server updates
           analyzer_assemblies = {}, -- Any additional roslyn analyzers you might use like SonarAnalyzer.CSharp
+          -- No .razor work happens here, so skip the Razor language server entirely (and the
+          -- nested HTML server it would otherwise spawn alongside it).
           razor = {
-            enabled = true,
-            html = {
-              enabled = true,
-              cmd = nil, -- Auto-detect project node_modules/.bin/vscode-html-language-server, then PATH
-              request_timeout = 5000,
-            },
+            enabled = false,
           },
           config = {},
         },
+        -- debugger: defaults (netcoredbg, integratedTerminal, auto_register_dap, ...) are all
+        -- fine. Only the engine choice below needed pinning, and only because the comment is worth
+        -- keeping — the values themselves match easy-dotnet's defaults.
         debugger = {
-          -- Path to custom coreclr DAP adapter
-          -- When set, this fully overrides `engine`; easy-dotnet-server uses this binary as-is.
-          -- When nil, easy-dotnet-server falls back to its own bundled debugger selected by `engine`.
-          bin_path = nil,
-          -- Which bundled debugger to use when `bin_path` is nil.
+          -- Which bundled debugger easy-dotnet-server uses when `bin_path` is nil. Per its README:
           --   "netcoredbg" (default) — Samsung netcoredbg
           --   "dncdbg"               — viewizard/dncdbg (a fork of netcoredbg with a richer set of features)
           --   "sharpdbg"             — MattParkerDev/sharpdbg (a new debugger written in C#)
+          -- Checked dncdbg's own changelog to see what "richer" means concretely: hitCondition
+          -- (hit-count breakpoints — netcoredbg has none) and DebuggerDisplay/DebuggerTypeProxy
+          -- attribute support (netcoredbg renders raw objects; useful for readable test-fixture
+          -- values in the dap-ui variables pane). Neither fork claims to fix the one open upstream
+          -- limitation that actually bites during test debugging: line-granularity-only
+          -- breakpoints, so a breakpoint on a LINQ chain/lambda snaps to the start of the line
+          -- (Samsung/netcoredbg#83, nvim-dap#1541).
           engine = "netcoredbg",
-          console = "integratedTerminal", -- Controls where the target app runs: "integratedTerminal" (Neovim buffer) or "externalTerminal" (OS window)
-          apply_value_converters = true,
-          auto_register_dap = true,
-          mappings = {
-            open_variable_viewer = { lhs = "T", desc = "open variable viewer" },
-          },
         },
         ---@type TestRunnerOptions
         test_runner = {
-          auto_start_testrunner = true,
-          hide_legend = false,
           -- easy-dotnet owns C# tests. `true` here tells it to SKIP its own .cs buffer keymaps and
           -- gutter signs on the assumption neotest supplies them (test-runner/buffer.lua) — but
           -- test.lua only registers neotest-vitest, so with `true` C# tests were reachable from
-          -- NEITHER surface; only the :Dotnet testrunner float worked. Keep this false and let
-          -- easy-dotnet register its own; the mappings below move them off the colliding defaults.
+          -- NEITHER surface; only the :Dotnet testrunner float worked. Keep this false (the default)
+          -- and let easy-dotnet register its own; the mappings below move them off the colliding
+          -- defaults.
           neotest_integration = false,
-          ---@type "split" | "vsplit" | "float" | "buf"
-          viewmode = "float",
-          ---@type number|nil
-          vsplit_width = nil,
-          ---@type string|nil "topleft" | "topright"
-          vsplit_pos = nil,
-          icons = {
-            passed = "",
-            skipped = "",
-            failed = "",
-            success = "",
-            reload = "",
-            test = "",
-            sln = "󰘐",
-            project = "󰘐",
-            dir = "",
-            package = "",
-            class = "",
-            build_failed = "󰒡",
-          },
           mappings = {
             -- ── .cs BUFFER maps ──────────────────────────────────────────────────────────
             -- These four are the only ones set on your own buffers (test-runner/buffer.lua);
@@ -144,60 +108,31 @@ return {
             prev_failure = { lhs = "[f", desc = "jump to previous failing test" },
           },
         },
-        new = {
-          project = {
-            prefix = "sln", -- "sln" | "none"
-          },
-        },
-        csproj_mappings = true,
-        fsproj_mappings = true,
-        auto_bootstrap_namespace = {
-          --block_scoped, file_scoped
-          type = "block_scoped",
-          enabled = true,
-          use_clipboard_json = {
-            behavior = "prompt", --'auto' | 'prompt' | 'never',
-            register = "+", -- which register to check
-          },
-        },
-        server = {
-          use_visual_studio = false, -- Set true for .NET Framework support on Windows
-          ---@type nil | "Off" | "Critical" | "Error" | "Warning" | "Information" | "Verbose" | "All"
-          log_level = nil,
-        },
+        -- new / csproj_mappings / fsproj_mappings / auto_bootstrap_namespace / server: all
+        -- easy-dotnet defaults, left untouched.
         -- choose which picker to use with the plugin
         -- possible values are "telescope" | "fzf" | "snacks" | "basic"
         -- if no picker is specified, the plugin will determine
         -- the available one automatically with this priority:
         --  snacks -> fzf -> telescope ->  basic
         picker = "snacks",
-        notifications = {
-          --Set this to false if you have configured lualine to avoid double logging
-          handler = function(start_event)
-            local spinner = require("easy-dotnet.ui-modules.spinner").new()
-            spinner:start_spinner(function()
-              return start_event.job.name
-            end)
-            ---@param finished_event JobEvent
-            return function(finished_event)
-              spinner:stop_spinner(finished_event.result.msg, finished_event.result.level)
-            end
-          end,
-        },
+        -- notifications: default spinner handler is fine (lualine reads the jobs module directly).
         diagnostics = {
           default_severity = "error",
           -- Roslyn only publishes diagnostics for files that are OPEN, so ]e can never reach an
           -- error in a file you haven't visited. `:Dotnet diagnostic` asks the server for the whole
           -- solution instead; setqflist mirrors the result into the quickfix list, which makes
           -- ]q/[q and <leader>xQ work on solution-wide errors. See <leader>xe/<leader>xw below.
+          --
+          -- A subset of errors will never show up here no matter what: source-generator-produced
+          -- diagnostics and some analyzer categories are build-only by design in Roslyn (no IDE/LSP
+          -- integration at all — confirmed via dotnet/roslyn#49664/#50357/#58435). "it builds red
+          -- but the editor looks clean" for THOSE specific cases isn't a config problem to keep
+          -- chasing — `:Dotnet build quickfix` (an actual `dotnet build`) is the only thing that
+          -- will ever surface them.
           setqflist = true,
         },
-        outdated = {
-          mappings = {
-            upgrade = { lhs = "<leader>pu", desc = "upgrade package under cursor" },
-            upgrade_all = { lhs = "<leader>pa", desc = "upgrade all outdated packages" },
-          },
-        },
+        -- outdated: default NuGet outdated mappings (<leader>pu / <leader>pa) are fine.
       })
 
       -- ── C# indentation: drop easy-dotnet's legacy GetCSIndent indentexpr ─────────────
@@ -220,46 +155,63 @@ return {
         end,
       })
 
-      -- ── Diagnostics: drop stale snapshot on save (one file at a time) ───────────
-      -- Fixes two C# annoyances: errors that only vanish after a rebuild, and the same error
-      -- shown twice.
-      --
-      -- Root cause, and it is NOT the obvious one. easy-dotnet's `:Dotnet diagnostic` looks like
-      -- it writes into its own "easy-dotnet-diagnostics" namespace, but that's only a fallback:
-      -- when a Roslyn client is attached (always here — preload_roslyn) it overrides the target
-      -- with vim.lsp.diagnostic.get_namespace(client.id). Called with no pull_id, that returns the
-      -- client's PUSH namespace, "nvim.lsp.easy_dotnet.<id>". Roslyn is a PULL provider, so its
-      -- live diagnostics land in "nvim.lsp.easy_dotnet.<id>.<provider_id>" — a DIFFERENT namespace
-      -- that never clears the snapshot. Hence: every open file renders each error twice, and fixed
-      -- errors linger until the next full workspace run. (An earlier version of this hook cleared
-      -- "easy-dotnet-diagnostics", which nothing ever writes to, so it was a silent no-op.)
-      --
-      -- Clearing the push namespace for the saved buffer keeps the useful half of the workspace
-      -- run — solution-wide errors for files you have NOT opened stay put — while letting live
-      -- Roslyn own the file in front of you.
-      --
-      -- Deliberately cheap and per-buffer: it does NOT re-analyze the project (Roslyn does that on
-      -- its own schedule), and it only touches the ONE file you just edited/saved, and only when
-      -- that namespace actually has something for it. update_in_insert stays OFF so typing is
-      -- lag-free; the live LSP re-pulls on InsertLeave, so by the time you :w it's fresh.
-      local function clear_snapshot(buf)
-        for _, client in ipairs(vim.lsp.get_clients({ bufnr = buf, name = "easy_dotnet" })) do
-          local ok, ns = pcall(vim.lsp.diagnostic.get_namespace, client.id)
-          if ok and ns and vim.diagnostic.get(buf, { namespace = ns })[1] then
-            vim.diagnostic.reset(ns, buf)
-          end
-        end
-      end
-      local diag_augroup = vim.api.nvim_create_augroup("easy_dotnet_diagnostics", { clear = true })
-      vim.api.nvim_create_autocmd({ "InsertLeave", "BufWritePost" }, {
-        group = diag_augroup,
-        pattern = "*.cs",
-        callback = function(args) clear_snapshot(args.buf) end,
-      })
+      -- (A local InsertLeave/BufWritePost hook used to clear a stale workspace-diagnostics
+      -- snapshot here. Upstream fixed the root cause in #1078: `:Dotnet diagnostic` now writes to
+      -- its own "easy-dotnet-diagnostics" namespace, skips buffers Roslyn already reports on live,
+      -- and resets on LspAttach — so the hook had nothing left to clear.)
 
       vim.api.nvim_create_user_command("Secrets", function()
         dotnet.secrets()
       end, {})
+
+      -- ── Whole-solution formatting ────────────────────────────────────────────────────
+      -- Neither Roslyn's vim.lsp.format() nor conform touch more than the current buffer.
+      -- `dotnet format` reads the same .editorconfig and reformats every project in the
+      -- solution in one pass — the actual tool for "make the whole repo consistent" rather
+      -- than "make this file consistent". Run from the git root (LazyVim's root_spec,
+      -- options.lua) since that's where the .sln normally lives; `dotnet format` with no
+      -- path argument auto-discovers the single project/solution file under cwd.
+      -- Snacks.terminal auto-closes the float on a clean exit and leaves it open with an
+      -- error notification otherwise, so failures aren't silently swallowed.
+      vim.api.nvim_create_user_command("DotnetFormat", function()
+        Snacks.terminal.open("dotnet format", { cwd = LazyVim.root.get() })
+      end, { desc = "Format the whole solution (dotnet format)" })
+
+      -- ── Full-severity CLI sweep (includes Info, whole solution, closed files) ───────────
+      -- Roslyn's `background_analysis` scope (`csharp|background_analysis` LSP setting) can be
+      -- widened to "fullSolution" to make the SERVER analyze closed files too — but nothing ever
+      -- pulls those results into vim.diagnostic: nvim's core LSP diagnostic client only
+      -- auto-pulls `textDocument/diagnostic` for buffers you have open (checked
+      -- $VIMRUNTIME/lua/vim/lsp/diagnostic.lua), and a workspace-wide pull only happens via the
+      -- native `vim.lsp.buf.workspace_diagnostics()` — which nothing here, and nothing in
+      -- easy-dotnet.nvim itself (grepped its source), ever calls. So that scope setting alone is
+      -- pure extra CPU/memory for zero visible change; a prior version of this file toggled it
+      -- via <leader>xA and it did nothing, hence its removal.
+      -- `dotnet format` sidesteps the whole LSP diagnostic-pull question by not using it:
+      -- --severity info runs whitespace + style + analyzer checks (including Roslynator,
+      -- already registered) at every severity, solution-wide, closed files included;
+      -- --verify-no-changes makes it read-only. Static/CLI, not live in vim.diagnostic — but
+      -- reliable, which the LSP path currently isn't.
+      --
+      -- No `-v` flag: verified against a real `dotnet format` run that plain default verbosity
+      -- already prints exactly `file(line,col): severity CODE: message` per finding, nothing
+      -- else. `-v diagnostic` (a prior version of this line) is NOT a severity filter — it's the
+      -- MSBuild logging level named "diagnostic" (same family as quiet/minimal/normal/detailed),
+      -- the most verbose one — it doesn't gate whether findings print, it just buries the same
+      -- findings under restore/workspace-loading/analyzer-count boilerplate that grows with
+      -- solution size.
+      --
+      -- auto_close = false: --verify-no-changes is DESIGNED to exit non-zero whenever it finds
+      -- anything (verified: exit code 2 on a trivial 3-finding test project) — that's the normal,
+      -- successful outcome of a lint scan, not a failure. Snacks.terminal's default auto_close
+      -- treats any non-zero exit as an error (fires Snacks.notify.error("Terminal exited with
+      -- code N...") and leaves the window open) — so on real code, which almost always has SOME
+      -- Info-level finding, this looked like it was failing on every run. Disabling auto_close
+      -- skips that whole branch (see snacks/terminal.lua): the window just stays open with the
+      -- findings, no false error banner.
+      vim.api.nvim_create_user_command("DotnetLint", function()
+        Snacks.terminal.open("dotnet format --severity info --verify-no-changes", { cwd = LazyVim.root.get(), auto_close = false })
+      end, { desc = "Full-severity solution scan, including Info (dotnet format, read-only)" })
 
       vim.keymap.set("n", "<C-p>", function()
         vim.cmd("Dotnet run profile default")
@@ -275,6 +227,18 @@ return {
       vim.keymap.set("n", "<leader>xw", "<cmd>Dotnet diagnostic warnings<cr>", {
         desc = "Solution Errors + Warnings (.NET)",
       })
+      -- Roslyn only re-analyzes on an in-buffer edit — a file changed by something OTHER than
+      -- typing in it (an external tool, `git checkout`, a branch switch with
+      -- restart_roslyn_on_branch_change left off above) can sit stale until some unrelated edit
+      -- "wakes it up" (upstream-acknowledged: GustavEikaas/easy-dotnet.nvim#846, no auto-refresh
+      -- exists for this case). `:Dotnet lsp restart` is the manual nudge — heavier than an edit,
+      -- lighter than reopening Neovim.
+      vim.keymap.set("n", "<leader>xR", "<cmd>Dotnet lsp restart<cr>", {
+        desc = "Restart Roslyn — force stale diagnostics to refresh (.NET)",
+      })
+      vim.keymap.set("n", "<leader>xi", "<cmd>DotnetLint<cr>", {
+        desc = "Full-Severity Scan incl. Info (.NET)",
+      })
 
       -- Parity with neotest's <leader>ts summary. Buffer-local so it only shadows the neotest key
       -- in .NET buffers — and it's the key that makes the runner discover tests, which is what
@@ -286,6 +250,19 @@ return {
           vim.keymap.set("n", "<leader>ts", "<cmd>Dotnet testrunner<cr>", {
             buffer = args.buf,
             desc = "Test Runner (.NET)",
+          })
+          -- Buffer-local so it only shadows LazyVim's global <leader>cF (conform "format
+          -- injected langs") inside .NET buffers, where that command is inert anyway (no
+          -- injected languages in .cs/.razor).
+          vim.keymap.set("n", "<leader>cF", "<cmd>DotnetFormat<cr>", {
+            buffer = args.buf,
+            desc = "Format Solution (dotnet format)",
+          })
+          -- Same key the LazyVim TypeScript extra uses for "Organize Imports", so it carries over.
+          -- `:Dotnet lsp fixusings` (easy-dotnet #1094) removes every unnecessary using in the file.
+          vim.keymap.set("n", "<leader>co", "<cmd>Dotnet lsp fixusings<cr>", {
+            buffer = args.buf,
+            desc = "Remove Unused Usings (.NET)",
           })
         end,
       })

@@ -47,3 +47,14 @@ map("n", "]e", diagnostic_goto(true, "ERROR"), { desc = "Next Error" })
 map("n", "[e", diagnostic_goto(false, "ERROR"), { desc = "Prev Error" })
 map("n", "]w", diagnostic_goto(true, "WARN"), { desc = "Next Warning" })
 map("n", "[w", diagnostic_goto(false, "WARN"), { desc = "Prev Warning" })
+
+-- ── Bounded diagnostic float ─────────────────────────────────────────────────────────
+-- LazyVim's <leader>cd is `vim.diagnostic.open_float` with no opts — completely unbounded, and
+-- (checked noice.nvim's source) NOT styled or sized by plugins/noice.lua's hover config: noice
+-- only monkey-patches vim.lsp.buf.hover(), a separate code path from vim.diagnostic.open_float.
+-- Since plugins/lsp.lua now truncates virtual_lines, this float is where the full message
+-- actually lives — without a cap here, a 40-line Roslyn/TS message just moves the "swallows the
+-- screen" problem here instead of fixing it.
+map("n", "<leader>cd", function()
+  vim.diagnostic.open_float({ border = "rounded", max_width = 100, max_height = 30, wrap = true })
+end, { desc = "Line Diagnostics" })

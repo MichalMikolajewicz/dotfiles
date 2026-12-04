@@ -28,6 +28,13 @@ return {
       { "<leader>dl", function() require("dap").run_last() end, desc = "Debug: Run Last" },
       { "<leader>dx", function() require("dap").terminate() end, desc = "Debug: Terminate" },
       { "<leader>du", function() require("dapui").toggle() end, desc = "Debug: Toggle UI" },
+      -- Lightweight loop for "why does this test fail": <leader>td (debug nearest test, from
+      -- csharp.lua) → <leader>dC to jump straight to the line in question → <leader>de on a
+      -- variable/selection to see its value, no breakpoint bookkeeping needed.
+      { "<leader>dC", function() require("dap").run_to_cursor() end, desc = "Debug: Run to Cursor" },
+      { "<leader>de", function() require("dapui").eval() end, mode = { "n", "x" }, desc = "Debug: Eval" },
+      { "<leader>dj", function() require("dap").down() end, desc = "Debug: Stack Down" },
+      { "<leader>dk", function() require("dap").up() end, desc = "Debug: Stack Up" },
     },
     config = function()
       local dap = require("dap")
