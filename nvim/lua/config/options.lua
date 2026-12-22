@@ -10,6 +10,13 @@ if vim.fn.isdirectory(dotnet_tools) == 1 and not vim.env.PATH:find(dotnet_tools,
   vim.env.PATH = dotnet_tools .. ":" .. vim.env.PATH
 end
 
+-- No plugin here is a remote plugin (everything is Lua), so the node/perl/python/ruby hosts are
+-- never used. Disabling them skips the host lookup and the :checkhealth warnings on machines that
+-- don't have the `neovim` package for each language. Delete a line if a plugin ever needs one.
+for _, provider in ipairs({ "node", "perl", "python3", "ruby" }) do
+  vim.g["loaded_" .. provider .. "_provider"] = 0
+end
+
 -- Move the line-length guide out from the cramped 80-column convention.
 vim.opt.colorcolumn = "160"
 

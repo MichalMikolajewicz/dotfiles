@@ -11,6 +11,20 @@ vim.api.nvim_create_autocmd("ColorScheme", {
 vim.api.nvim_set_hl(0, "SnacksLazygitSelectedLine", { bg = "#d8a657", fg = "#282828" })
 
 return {
+  -- Snacks.image picks terminals by name and doesn't know Rex, which is built on libghostty and
+  -- answers the kitty graphics queries (including the unicode placeholders inline images need).
+  -- The name comes from the terminal's own XTVERSION reply, so this also works over SSH.
+  {
+    "folke/snacks.nvim",
+    opts = function()
+      table.insert(require("snacks.image.terminal").envs(), {
+        name = "rex",
+        terminal = "rex",
+        supported = true,
+        placeholders = true,
+      })
+    end,
+  },
   {
     "folke/snacks.nvim",
     opts = {

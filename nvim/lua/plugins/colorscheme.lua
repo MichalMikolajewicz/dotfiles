@@ -47,7 +47,9 @@ return {
     name = "catppuccin",
     lazy = false,
     priority = 1000,
-    opts = { flavour = "frappe" },
+    -- auto_integrations calls vim.pack.get(), which creates an empty site/pack/core on every start
+    -- and makes :checkhealth warn about it. lazy.nvim manages the plugins here, not vim.pack.
+    opts = { flavour = "frappe", auto_integrations = false },
   },
 
   -- tell LazyVim which colorscheme to apply at startup

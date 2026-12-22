@@ -13,7 +13,6 @@ return {
       "nvim-neotest/nvim-nio", -- required by dap-ui for its async UI
     },
     keys = {
-      { "<leader>d", "", desc = "+debug" },
       { "<F5>", function() require("dap").continue() end, desc = "Debug: Continue" },
       { "<F10>", function() require("dap").step_over() end, desc = "Debug: Step Over" },
       { "<F11>", function() require("dap").step_into() end, desc = "Debug: Step Into" },
