@@ -5,11 +5,15 @@ DOTFILES="$(cd "$(dirname "$0")" && pwd)"
 PROFILE="${1:-full}"
 VALID_PROFILES="full csharp"
 
-# validate prerequisites
-if ! command -v nvim &>/dev/null; then
-  echo "error: neovim is not installed"
-  exit 1
-fi
+# Optional steps never abort the run. They report through warn(), which prints the message as it
+# happens and repeats it in the summary at the end, so it isn't lost in brew/curl output.
+WARNINGS=()
+warn() {
+  echo "warn    $1"
+  WARNINGS+=("$1")
+}
+
+# validate prerequisites (neovim is installed or upgraded further down, by ensure_neovim)
 if ! command -v git &>/dev/null; then
   echo "error: git is not installed (needed to fetch tmux plugins)"
   exit 1
@@ -107,7 +111,7 @@ bootstrap_tmux_plugins() {
     elif fetch_tarball "${1#https://github.com/}" "$2"; then
       echo "fetched tmux/$3 (tarball fallback, git blocked)"
     else
-      echo "warn    failed to fetch $1 (tmux plugins incomplete)"
+      warn "failed to fetch $1 (tmux plugins incomplete)"
     fi
   }
 
@@ -115,14 +119,13 @@ bootstrap_tmux_plugins() {
   clone https://github.com/tmux-plugins/tpm "$plugdir/tpm" tpm
 
   # then every declared plugin (TPM is handled above, skip the self-reference)
-  grep -oE "@plugin ['\"][^'\"]+['\"]" "$conf" \
+  while IFS= read -r repo; do
+    [ "$repo" = "tmux-plugins/tpm" ] && continue
+    name="${repo##*/}"
+    clone "https://github.com/$repo" "$plugdir/$name" "$name"
+  done < <(grep -oE "@plugin ['\"][^'\"]+['\"]" "$conf" \
     | sed -E "s/@plugin ['\"]([^'\"]+)['\"].*/\1/" \
-    | sort -u \
-    | while IFS= read -r repo; do
-        [ "$repo" = "tmux-plugins/tpm" ] && continue
-        name="${repo##*/}"
-        clone "https://github.com/$repo" "$plugdir/$name" "$name"
-      done
+    | sort -u)
 }
 bootstrap_tmux_plugins
 
@@ -151,14 +154,14 @@ check_image_tools() {
   # before check_shell_tools ever executed.
   if [ "$(uname)" = "Darwin" ] && command -v brew &>/dev/null; then
     if [ "$need_magick" -eq 1 ]; then
-      brew install imagemagick && echo "installed imagemagick" || echo "warn    imagemagick install failed"
+      brew install imagemagick && echo "installed imagemagick" || warn "imagemagick install failed"
     fi
     if [ "$need_mmdc" -eq 1 ]; then
-      brew install mermaid-cli && echo "installed mermaid-cli (mmdc)" || echo "warn    mermaid-cli install failed"
+      brew install mermaid-cli && echo "installed mermaid-cli (mmdc)" || warn "mermaid-cli install failed"
     fi
   else
-    [ "$need_magick" -eq 1 ] && echo "warn    imagemagick not found – install it for Snacks.image (non-PNG support)"
-    [ "$need_mmdc"   -eq 1 ] && echo "warn    mmdc not found – install @mermaid-js/mermaid-cli for Mermaid diagram rendering"
+    [ "$need_magick" -eq 1 ] && warn "imagemagick not found – install it for Snacks.image (non-PNG support)"
+    [ "$need_mmdc"   -eq 1 ] && warn "mmdc not found – install @mermaid-js/mermaid-cli for Mermaid diagram rendering"
   fi
   return 0
 }
@@ -306,11 +309,92 @@ install_or_warn() { # tool...
     if install_cli_tool "$tool"; then
       echo "installed $tool"
     else
-      echo "warn    could not install $tool – no prebuilt binary for $(uname -s)/$(uname -m),"
-      echo "        no toolchain, or the download was blocked. Skipped; nothing else breaks."
+      warn "could not install $tool – no prebuilt binary for $(uname -s)/$(uname -m), no toolchain, or download blocked"
     fi
   done
 }
+
+# Install neovim, or upgrade it to the newest release. Old versions are removed only after the new
+# one is in place; a failure never aborts the run and leaves what you have.
+#   macOS – Homebrew, which cleans up the old version itself.
+#   Linux – release tarball unpacked into ~/.local/opt and linked from ~/.local/bin, no sudo.
+#           Official builds need a recent glibc; neovim/neovim-releases covers older distros
+#           such as RHEL 8.
+version_num() { # "0.13.0" or "v0.13.0" -> 13000
+  local major minor patch
+  IFS=. read -r major minor patch <<<"${1#v}"
+  echo $((${major:-0} * 1000000 + ${minor:-0} * 1000 + ${patch%%[!0-9]*}))
+}
+
+nvim_version() { # [binary] -> "0.13.0", empty when it is missing or cannot run here
+  "${1:-nvim}" --version 2>/dev/null | sed -n '1s/^NVIM v\([0-9][0-9.]*\).*/\1/p'
+}
+
+install_nvim_tarball() { # tag
+  local arch repo tmp dir
+  case "$(uname -m)" in
+  x86_64 | amd64) arch=x86_64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) return 1 ;;
+  esac
+  dir="$HOME/.local/opt/nvim-$1"
+  for repo in neovim/neovim neovim/neovim-releases; do
+    tmp="$(mktemp -d)" || return 1
+    if curl -fsSL "https://github.com/$repo/releases/download/$1/nvim-linux-$arch.tar.gz" -o "$tmp/nvim.tar.gz" \
+      && mkdir -p "$tmp/x" \
+      && tar -xzf "$tmp/nvim.tar.gz" -C "$tmp/x" --strip-components=1 \
+      && [ -n "$(nvim_version "$tmp/x/bin/nvim")" ]; then # runs on this glibc?
+      mkdir -p "$HOME/.local/opt" && rm -rf "$dir" && mv "$tmp/x" "$dir" || return 1
+      rm -rf "$tmp"
+      link "$dir/bin/nvim" "$HOME/.local/bin/nvim"
+      local old # releases unpacked by earlier runs
+      for old in "$HOME"/.local/opt/nvim-v*; do
+        [ "$old" = "$dir" ] || rm -rf "$old"
+      done
+      return 0
+    fi
+    rm -rf "$tmp"
+  done
+  return 1
+}
+
+ensure_neovim() {
+  local have latest
+  # a copy installed by an earlier run counts even if this shell's PATH doesn't have it yet
+  [ -x "$HOME/.local/bin/nvim" ] && export PATH="$HOME/.local/bin:$PATH"
+  have="$(nvim_version)" || true
+  latest="$(latest_tag neovim/neovim)" || latest="v0.13.0"
+
+  if [ -n "$have" ] && [ "$(version_num "$have")" -ge "$(version_num "$latest")" ]; then
+    echo "ok      neovim $have"
+    return 0
+  fi
+
+  if [ "$(uname)" = "Darwin" ] && command -v brew &>/dev/null; then
+    if brew list --versions neovim &>/dev/null; then
+      brew upgrade neovim || warn "neovim upgrade failed"
+    elif [ -z "$have" ]; then
+      brew install neovim || warn "neovim install failed"
+    else
+      warn "neovim $have was not installed by Homebrew – upgrade it to $latest yourself"
+    fi
+  elif [ "$(uname)" = "Linux" ] && install_nvim_tarball "$latest"; then
+    export PATH="$HOME/.local/bin:$PATH"
+    echo "installed neovim $latest into ~/.local (open a new shell to pick it up)"
+  else
+    warn "could not install neovim $latest – download blocked or no build for this machine"
+  fi
+
+  hash -r
+  have="$(nvim_version)" || true
+  if [ -z "$have" ]; then
+    warn "neovim is not installed – its config is linked and will apply once you install it"
+  elif [ "$(version_num "$have")" -lt "$(version_num 0.11.2)" ]; then
+    warn "neovim $have is older than 0.11.2 – LazyVim will not load until you upgrade"
+  fi
+  return 0
+}
+ensure_neovim
 
 # Check / install the CLI tools zsh/zshrc and tmux.conf integrate with.
 #   fnm    – per-project Node versions (.nvmrc / .node-version / engines.node)
@@ -336,7 +420,7 @@ check_shell_tools() {
   # Same `|| true` discipline as check_image_tools: optional tools must never abort set -e.
   if [ "$(uname)" = "Darwin" ] && command -v brew &>/dev/null; then
     brew install "${missing[@]}" && echo "installed ${missing[*]}" \
-      || echo "warn    install failed for: ${missing[*]} – integrations stay off"
+      || warn "install failed for: ${missing[*]} – integrations stay off"
   else
     install_or_warn "${missing[@]}"
   fi
@@ -351,9 +435,10 @@ check_shell_tools
 #   yazi  – terminal file manager (zsh/zshrc wraps it as `y`, which cds the shell on quit).
 #
 # yazi's previews shell out to other binaries — poppler (PDF), sevenzip (archives), plus the
-# ffmpeg/imagemagick that check_image_tools covers. Those are distro packages needing root on
-# Linux, so they are auto-installed on macOS only and merely mentioned elsewhere; a missing
-# one costs that one file type's preview and nothing else.
+# ffmpeg/imagemagick that check_image_tools covers, and it needs `file` for MIME detection
+# (without it every entry flashes a "cannot find 'file'" warning). Those are distro packages
+# needing root on Linux, so they are auto-installed on macOS only and merely mentioned
+# elsewhere; a missing one costs that one file type's preview and nothing else.
 check_cli_tools() {
   local missing=()
   command -v jless &>/dev/null || missing+=(jless)
@@ -370,13 +455,13 @@ check_cli_tools() {
     command -v pdftoppm &>/dev/null || formulae+=(poppler)
     command -v 7zz &>/dev/null || formulae+=(sevenzip)
     brew install "${formulae[@]}" && echo "installed ${formulae[*]}" \
-      || echo "warn    install failed for: ${formulae[*]}"
+      || warn "install failed for: ${formulae[*]}"
     return 0
   fi
 
   install_or_warn "${missing[@]}"
   if command -v yazi &>/dev/null; then
-    echo "note    yazi previews also want poppler + p7zip from your package manager"
+    echo "note    yazi also wants file (MIME detection), poppler + p7zip (previews) from your package manager"
   fi
   return 0
 }
@@ -395,8 +480,47 @@ configure_fnm_default() {
   else
     fnm alias system default &>/dev/null \
       && echo "linked  fnm default -> system (baseline node unchanged)" \
-      || echo "warn    could not set fnm default alias"
+      || warn "could not set fnm default alias"
   fi
   return 0
 }
 configure_fnm_default
+
+# An empty site/pack/core left behind by vim.pack (this config uses lazy.nvim) makes :checkhealth
+# warn about "existing packages" and a missing lockfile. rmdir refuses non-empty directories, so
+# packages someone really installed there are never touched.
+remove_empty_vim_pack() {
+  local core="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/core"
+  [ -d "$core" ] || return 0
+  if rmdir "$core/opt" "$core" 2>/dev/null; then
+    echo "removed empty $core"
+  fi
+  return 0
+}
+remove_empty_vim_pack
+
+# Keep easy-dotnet's Roslyn server current. Skipped until the plugin has installed its global tool
+# (first C# session); re-run install.sh after that.
+update_roslyn() {
+  local tool
+  tool="$(command -v dotnet-easydotnet || echo "$HOME/.dotnet/tools/dotnet-easydotnet")"
+  [ -x "$tool" ] || return 0
+  "$tool" roslyn update </dev/null \
+    || warn "roslyn update failed – retry with: dotnet-easydotnet roslyn update"
+  return 0
+}
+update_roslyn
+
+# Claude Code + Copilot: skills, agents, instructions, hooks (see ai/install.sh). Run as its own
+# process so a failure there is reported instead of ending this script.
+if [ -f "$DOTFILES/ai/install.sh" ]; then
+  bash -e "$DOTFILES/ai/install.sh" || warn "AI tooling setup incomplete – re-run: bash ai/install.sh"
+fi
+
+if [ "${#WARNINGS[@]}" -eq 0 ]; then
+  echo "done    no warnings"
+else
+  echo
+  echo "done    with ${#WARNINGS[@]} warning(s); everything else is installed:"
+  printf '  - %s\n' "${WARNINGS[@]}"
+fi

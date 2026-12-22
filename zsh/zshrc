@@ -11,6 +11,27 @@
 # /etc/zshrc has already set HISTFILE/HISTSIZE — which is why the history block below
 # overrides rather than initialises.
 
+# -------------------------------------------------------------------------- editor ----
+
+# Yazi and other terminal tools use these to choose their text editor.
+if command -v nvim >/dev/null 2>&1; then
+  export EDITOR=nvim
+  export VISUAL=nvim
+fi
+
+# -------------------------------------------------------------------------- locale ----
+
+# Without a UTF-8 locale tmux prints every icon and box-drawing character as "_", which is
+# common on minimal Linux images and over SSH. Only fill the gap; a UTF-8 locale is left alone.
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+*[Uu][Tt][Ff]8 | *[Uu][Tt][Ff]-8) ;;
+*)
+  if locale -a 2>/dev/null | grep -qiE '^c\.utf-?8$'; then
+    export LC_CTYPE=C.UTF-8
+  fi
+  ;;
+esac
+
 # ---------------------------------------------------------------------------- PATH ----
 
 # Prepend only if the directory exists, and only once — so re-sourcing this file (or a
@@ -45,6 +66,12 @@ _path_prepend "$HOME/.antigravity-ide/antigravity-ide/bin"
 # uv's shim (adds ~/.local/bin, where the claude CLI also lives).
 [ -f "$HOME/.local/bin/env" ] && . "$HOME/.local/bin/env"
 _path_prepend "$HOME/.local/bin"
+
+# Devpods: micromamba is the user-space package manager of last resort when apt is locked
+# down. Its base bin carries tools with no shell integration of their own to break — file,
+# poppler's pdftoppm, 7zz (yazi's MIME detection + preview deps). Guarded so macOS and
+# prefixless machines never see it; adjust the path if `micromamba env list` shows another root.
+[ -d "$HOME/micromamba/bin" ] && _path_prepend "$HOME/micromamba/bin"
 
 export PATH
 

@@ -7,6 +7,10 @@ opens the same list in-app, filtered as you type.
 `zsh/zshrc` wraps it as **`y`**, which is the part that matters: yazi writes the directory
 you quit from to a temp file and the wrapper `cd`s there, so browsing doubles as navigating.
 
+The shell sets `EDITOR` and `VISUAL` to `nvim` when Neovim is installed. Open a text
+file with `Enter`; quit Neovim with `:q` to return to Yazi. After updating the shell
+config, quit Yazi and run `source ~/.zshrc` before starting `y` again.
+
 ## In and out
 
 | Key | Action |

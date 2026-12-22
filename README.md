@@ -9,8 +9,8 @@ still gets a working shell and editor.
 
 ## Requirements
 
-- [Neovim](https://neovim.io/) >= 0.11 (0.12 recommended — `vim.json.decode` comment
-  support and native `virtual_lines` diagnostics are both used)
+- [Neovim](https://neovim.io/) >= 0.11.2 — `install.sh` installs or upgrades it to the newest
+  release (Homebrew on macOS, a release tarball in `~/.local` on Linux)
 - [ripgrep](https://github.com/BurntSushi/ripgrep) — live grep backend for fzf-lua
 - [fd](https://github.com/sharkdp/fd) — optional; faster file finding for fzf-lua, and
   powers `Ctrl-T`/`Alt-C` in the shell when present
@@ -42,6 +42,9 @@ git clone <repo-url> ~/.config/dotfiles
 cd ~/.config/dotfiles
 bash install.sh [profile]
 ```
+
+Optional steps never abort the install; anything skipped or failed is listed in a summary at the
+end.
 
 `install.sh` is idempotent — re-run it any time. Anything already in the way of a symlink is
 moved to `<dest>.bak.<timestamp>` first, and already-correct links are left alone.

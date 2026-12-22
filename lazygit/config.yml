@@ -2,6 +2,15 @@
 # ANSI colors / terminfo negotiation (which can silently fail over SSH into
 # minimal containers). Matches the gruvbox-material accent used for the
 # nvim-embedded lazygit (see nvim/lua/plugins/snacks.lua).
+# Opening a file from lazygit: when lazygit runs inside nvim's own terminal (the
+# <leader>gg float), $NVIM points at that nvim's server socket. Hand the file to it
+# instead of spawning a nested nvim inside the float. Outside nvim (tmux popup),
+# $NVIM is unset and this falls back to a plain nvim. `$(pwd)` is lazygit's repo root.
+os:
+  editInTerminal: true
+  edit: 'if [ -n "$NVIM" ]; then nvim --server "$NVIM" --remote-expr "execute(''LazygitOpen $(pwd)/{{filename}}'')" >/dev/null; else nvim -- {{filename}}; fi'
+  editAtLine: 'if [ -n "$NVIM" ]; then nvim --server "$NVIM" --remote-expr "execute(''LazygitOpen $(pwd)/{{filename}} {{line}}'')" >/dev/null; else nvim +{{line}} -- {{filename}}; fi'
+
 gui:
   theme:
     selectedLineBgColor:
