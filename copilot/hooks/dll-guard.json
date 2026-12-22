@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      { "type": "command", "bash": "$HOME/.config/ai/hooks/dll-guard.sh", "timeoutSec": 10 }
+    ]
+  }
+}
